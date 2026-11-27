@@ -20,9 +20,15 @@ class IconCache(
     fun get(entry: AppEntry): Bitmap? {
         cache.get(entry.iconKey)?.let { return it }
         val drawable = try {
-            context.packageManager.getApplicationIcon(entry.packageName)
+            loadAtTargetDensity(entry.packageName)
         } catch (_: PackageManager.NameNotFoundException) {
             return null
+        } catch (_: RuntimeException) {
+            try {
+                context.packageManager.getApplicationIcon(entry.packageName)
+            } catch (_: PackageManager.NameNotFoundException) {
+                return null
+            }
         }
         return drawable.toBitmap(sizePx).also { cache.put(entry.iconKey, it) }
     }
@@ -37,6 +43,23 @@ class IconCache(
         } else if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
             cache.trimToSize(cache.size() / 2)
         }
+    }
+
+    private fun loadAtTargetDensity(packageName: String): Drawable {
+        val packageManager = context.packageManager
+        val appInfo = packageManager.getApplicationInfo(packageName, 0)
+        if (appInfo.icon == 0) return packageManager.getApplicationIcon(appInfo)
+
+        val packageContext = context.createPackageContext(packageName, 0)
+        if (appInfo.theme != 0) packageContext.setTheme(appInfo.theme)
+        val resources = packageContext.resources
+        val densityDpi = context.resources.displayMetrics.densityDpi
+        val theme = packageContext.theme
+        val defaultDrawable = resources.getDrawableForDensity(appInfo.icon, densityDpi, theme)
+            ?: return packageManager.getApplicationIcon(appInfo)
+        val targetDensityDpi = iconTargetDensityDpi(densityDpi, defaultDrawable.intrinsicWidth, sizePx)
+        return if (targetDensityDpi == densityDpi) defaultDrawable
+        else resources.getDrawableForDensity(appInfo.icon, targetDensityDpi, theme) ?: defaultDrawable
     }
 
     private fun Drawable.toBitmap(size: Int): Bitmap {
